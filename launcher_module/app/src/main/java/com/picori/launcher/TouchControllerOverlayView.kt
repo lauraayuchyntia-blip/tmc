@@ -11,8 +11,14 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * Exact 1:1 visual & positional match with C++ launcher_ui.cpp drawControllerPreview():
+ *   sc = config.scale * (viewHeight / 240f)
+ *   D-Pad: 60x60 * sc, A/B: 34x34 * sc, L/R: 44x20 * sc, SEL/STA: 34x16 * sc
+ */
 class TouchControllerOverlayView(
     context: Context,
     private val config: OverlayConfig,
@@ -35,25 +41,25 @@ class TouchControllerOverlayView(
         val keyCode: Int,
         val normX: Float,
         val normY: Float,
-        val baseRadius: Float,
-        val color: Int,
-        val wide: Boolean
+        val baseW: Float,
+        val baseH: Float,
+        val labelScale: Float,
+        val color: Int
     )
 
     private fun buttons(): List<VirtualBtn> = listOf(
-        VirtualBtn("A", KeyEvent.KEYCODE_Z, config.aX, config.aY, 36f, config.colorA, false),
-        VirtualBtn("B", KeyEvent.KEYCODE_X, config.bX, config.bY, 36f, config.colorB, false),
-        VirtualBtn("L", KeyEvent.KEYCODE_Q, config.lX, config.lY, 30f, config.colorLR, true),
-        VirtualBtn("R", KeyEvent.KEYCODE_E, config.rX, config.rY, 30f, config.colorLR, true),
-        VirtualBtn("SEL", KeyEvent.KEYCODE_SHIFT_RIGHT, config.selX, config.selY, 24f, config.colorSS, true),
-        VirtualBtn("STA", KeyEvent.KEYCODE_ENTER, config.staX, config.staY, 24f, config.colorSS, true)
+        VirtualBtn("A",   KeyEvent.KEYCODE_Z,           config.aX,   config.aY,   34f, 34f, 1.6f,  config.colorA),
+        VirtualBtn("B",   KeyEvent.KEYCODE_X,           config.bX,   config.bY,   34f, 34f, 1.6f,  config.colorB),
+        VirtualBtn("L",   KeyEvent.KEYCODE_Q,           config.lX,   config.lY,   44f, 20f, 1.25f, config.colorLR),
+        VirtualBtn("R",   KeyEvent.KEYCODE_E,           config.rX,   config.rY,   44f, 20f, 1.25f, config.colorLR),
+        VirtualBtn("SEL", KeyEvent.KEYCODE_SHIFT_RIGHT, config.selX, config.selY, 34f, 16f, 1.0f,  config.colorSS),
+        VirtualBtn("STA", KeyEvent.KEYCODE_ENTER,       config.staX, config.staY, 34f, 16f, 1.0f,  config.colorSS)
     )
 
-    private fun withAlpha(color: Int, factor: Float): Int {
-        val a = ((color ushr 24) and 0xFF)
-        val effectiveA = if (a == 0) 255 else a
-        val outA = (effectiveA * factor).toInt().coerceIn(0, 255)
-        return (outA shl 24) or (color and 0x00FFFFFF)
+    private fun withOpacity(argb: Int, opacity: Float): Int {
+        val srcA = (argb ushr 24) and 0xFF
+        val outA = (srcA * opacity).toInt().coerceIn(0, 255)
+        return (outA shl 24) or (argb and 0x00FFFFFF)
     }
 
     private fun pulse() {
@@ -72,65 +78,64 @@ class TouchControllerOverlayView(
         super.onDraw(canvas)
         if (!config.ctrlEnabled || width <= 0 || height <= 0) return
 
-        val density = resources.displayMetrics.density
-        val sc = config.scale * density * 0.85f
+        val sc = config.scale * (height / 240f)
         val op = config.opacity
+        val strokePx = config.strokeWidth * (height / 240f) * 0.65f
 
-        strokePaint.strokeWidth = config.strokeWidth * density * 0.75f
-        strokePaint.color = withAlpha(config.colorBorder, op)
-        textPaint.color = withAlpha(config.colorLabel, op)
+        strokePaint.strokeWidth = strokePx
+        strokePaint.color = withOpacity(config.colorBorder, op)
+        textPaint.color = withOpacity(config.colorLabel, op)
 
-        // Draw D-Pad / Floating Stick
+        // D-Pad (exact 60x60 * sc)
         val dcx = config.dpadX * width
         val dcy = config.dpadY * height
-        val dr = 62f * sc
-        val dpadRect = RectF(dcx - dr, dcy - dr, dcx + dr, dcy + dr)
+        val dw = 60f * sc
+        val dh = 60f * sc
+        val dpadRect = RectF(dcx - dw * 0.5f, dcy - dh * 0.5f, dcx + dw * 0.5f, dcy + dh * 0.5f)
         val anyDir = activeKeys.any {
             it == KeyEvent.KEYCODE_DPAD_UP || it == KeyEvent.KEYCODE_DPAD_DOWN ||
             it == KeyEvent.KEYCODE_DPAD_LEFT || it == KeyEvent.KEYCODE_DPAD_RIGHT
         }
-        fillPaint.color = withAlpha(if (anyDir) config.colorPressed else config.colorDpad, op)
-        val dRadius = when (config.shapeStyle) {
-            0 -> dr
-            1 -> dr * 0.35f
-            else -> 6f
+        fillPaint.color = if (anyDir) withOpacity(config.colorPressed, 1.0f) else withOpacity(config.colorDpad, op)
+        val dRad = when (config.shapeStyle) {
+            0 -> min(dw, dh) * 0.5f
+            1 -> min(dw, dh) * 0.25f
+            else -> max(2f, 2f * sc)
         }
-        canvas.drawRoundRect(dpadRect, dRadius, dRadius, fillPaint)
-        canvas.drawRoundRect(dpadRect, dRadius, dRadius, strokePaint)
-        textPaint.textSize = 26f * sc
-        canvas.drawText("+", dcx, dcy + 9f * sc, textPaint)
+        canvas.drawRoundRect(dpadRect, dRad, dRad, fillPaint)
+        canvas.drawRoundRect(dpadRect, dRad, dRad, strokePaint)
+        textPaint.textSize = 2.2f * 7f * sc
+        canvas.drawText("+", dcx, dcy + textPaint.textSize * 0.35f, textPaint)
 
-        // Draw Action, Trigger, Select & Start buttons
+        // Action, Trigger, Select & Start buttons (exact match to launcher_ui.cpp)
         for (b in buttons()) {
             val cx = b.normX * width
             val cy = b.normY * height
-            val hw = (if (b.wide) b.baseRadius * 1.35f else b.baseRadius) * sc
-            val hh = (if (b.wide) b.baseRadius * 0.72f else b.baseRadius) * sc
-            val rect = RectF(cx - hw, cy - hh, cx + hw, cy + hh)
+            val bw = b.baseW * sc
+            val bh = b.baseH * sc
+            val rect = RectF(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f)
             val pressed = activeKeys.contains(b.keyCode)
-            fillPaint.color = withAlpha(if (pressed) config.colorPressed else b.color, op)
+            fillPaint.color = if (pressed) withOpacity(config.colorPressed, 1.0f) else withOpacity(b.color, op)
             val rad = when (config.shapeStyle) {
-                0 -> min(hw, hh)
-                1 -> min(hw, hh) * 0.35f
-                else -> 4f
+                0 -> min(bw, bh) * 0.5f
+                1 -> min(bw, bh) * 0.25f
+                else -> max(2f, 2f * sc)
             }
             canvas.drawRoundRect(rect, rad, rad, fillPaint)
             canvas.drawRoundRect(rect, rad, rad, strokePaint)
-            textPaint.textSize = (if (b.wide) 14f else 20f) * sc
+            textPaint.textSize = b.labelScale * 7f * sc
             canvas.drawText(b.label, cx, cy + textPaint.textSize * 0.35f, textPaint)
         }
     }
 
     private fun hitTestKeys(x: Float, y: Float): Set<Int> {
-        val density = resources.displayMetrics.density
-        val sc = config.scale * density * 0.85f
+        val sc = config.scale * (height / 240f)
         val dcx = config.dpadX * width
         val dcy = config.dpadY * height
-        val dr = 74f * sc
-        val dist = hypot(x - dcx, y - dcy)
-        if (dist <= dr) {
+        val dr = 36f * sc
+        if (hypot(x - dcx, y - dcy) <= dr) {
             val out = mutableSetOf<Int>()
-            val dead = 14f * sc
+            val dead = 8f * sc
             val dx = x - dcx
             val dy = y - dcy
             if (dx < -dead) out.add(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -143,8 +148,8 @@ class TouchControllerOverlayView(
         for (b in buttons()) {
             val cx = b.normX * width
             val cy = b.normY * height
-            val hw = (if (b.wide) b.baseRadius * 1.55f else b.baseRadius * 1.2f) * sc
-            val hh = (if (b.wide) b.baseRadius * 0.95f else b.baseRadius * 1.2f) * sc
+            val hw = b.baseW * 0.60f * sc
+            val hh = b.baseH * 0.65f * sc
             if (x in (cx - hw)..(cx + hw) && y in (cy - hh)..(cy + hh)) {
                 return setOf(b.keyCode)
             }

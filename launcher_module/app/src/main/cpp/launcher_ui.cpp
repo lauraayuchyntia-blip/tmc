@@ -457,28 +457,29 @@ void LauncherUI::drawControllerPreview(const Rect& box, bool draggable, float s)
     m_gl.drawTextCentered(draggable ? "DRAG BUTTONS TO REPOSITION" : "LIVE CONTROLLER PREVIEW",
                           box.x + box.w * 0.5f, box.y + 18.0f * s, 1.15f * s, th.textDim);
 
-    float sc = cc.globalScale * clampf(box.h / 240.0f, 0.55f, 1.3f);
+    float sc = cc.globalScale * (box.h / 240.0f);
     float op = cc.globalOpacity;
     auto withOp = [&](ColorRGBA c) { c.a *= op; return c; };
 
-    struct Item { const char* lbl; ButtonPos* pos; float baseR; ColorRGBA col; bool wide; };
+    struct Item { const char* lbl; ButtonPos* pos; float w; float h; ColorRGBA col; float lblScale; };
     Item items[7] = {
-        {"+",      &m_cfg.controller.dpad,      34.0f * sc, withOp(ct.dpad),      false},
-        {"A",      &m_cfg.controller.btnA,      20.0f * sc, withOp(ct.btnA),      false},
-        {"B",      &m_cfg.controller.btnB,      20.0f * sc, withOp(ct.btnB),      false},
-        {"L",      &m_cfg.controller.btnL,      18.0f * sc, withOp(ct.triggerLR), true},
-        {"R",      &m_cfg.controller.btnR,      18.0f * sc, withOp(ct.triggerLR), true},
-        {"SEL",    &m_cfg.controller.btnSelect, 14.0f * sc, withOp(ct.startSel),  true},
-        {"STA",    &m_cfg.controller.btnStart,  14.0f * sc, withOp(ct.startSel),  true},
+        {"+",   &m_cfg.controller.dpad,      60.0f * sc, 60.0f * sc, withOp(ct.dpad),      2.2f * sc},
+        {"A",   &m_cfg.controller.btnA,      34.0f * sc, 34.0f * sc, withOp(ct.btnA),      1.6f * sc},
+        {"B",   &m_cfg.controller.btnB,      34.0f * sc, 34.0f * sc, withOp(ct.btnB),      1.6f * sc},
+        {"L",   &m_cfg.controller.btnL,      44.0f * sc, 20.0f * sc, withOp(ct.triggerLR), 1.25f * sc},
+        {"R",   &m_cfg.controller.btnR,      44.0f * sc, 20.0f * sc, withOp(ct.triggerLR), 1.25f * sc},
+        {"SEL", &m_cfg.controller.btnSelect, 34.0f * sc, 16.0f * sc, withOp(ct.startSel),  1.0f * sc},
+        {"STA", &m_cfg.controller.btnStart,  34.0f * sc, 16.0f * sc, withOp(ct.startSel),  1.0f * sc},
     };
 
+    float strokePx = ct.strokeWidth * (box.h / 240.0f) * 0.65f;
     for (int i = 0; i < 7; ++i) {
         float cx = box.x + items[i].pos->x * box.w;
         float cy = box.y + items[i].pos->y * box.h;
-        float bw = items[i].wide ? items[i].baseR * 2.5f : items[i].baseR * 2.0f;
-        float bh = items[i].wide ? items[i].baseR * 1.3f : items[i].baseR * 2.0f;
+        float bw = items[i].w;
+        float bh = items[i].h;
         float rad = (ct.shapeStyle == 0) ? (std::min(bw, bh) * 0.5f)
-                  : (ct.shapeStyle == 1 ? std::min(bw, bh) * 0.25f : 2.0f * s);
+                  : (ct.shapeStyle == 1 ? std::min(bw, bh) * 0.25f : std::max(2.0f, 2.0f * sc));
 
         if (draggable && m_touchJustDown && m_activeSliderId.empty()) {
             Rect hr = {cx - bw * 0.55f, cy - bh * 0.55f, bw * 1.1f, bh * 1.1f};
@@ -489,8 +490,8 @@ void LauncherUI::drawControllerPreview(const Rect& box, bool draggable, float s)
         bool isDrag = (m_draggingCtrl == i);
         ColorRGBA fill = isDrag ? ct.pressed : items[i].col;
         m_gl.drawRoundRect(cx - bw * 0.5f, cy - bh * 0.5f, bw, bh, rad,
-                           fill, ct.strokeWidth * s, withOp(ct.border));
-        m_gl.drawTextCentered(items[i].lbl, cx, cy, (i == 0 ? 2.4f : 1.35f) * sc, withOp(ct.label));
+                           fill, strokePx, withOp(ct.border));
+        m_gl.drawTextCentered(items[i].lbl, cx, cy, items[i].lblScale, withOp(ct.label));
     }
 }
 

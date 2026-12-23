@@ -146,29 +146,34 @@ void LauncherConfig::applyControllerPreset(int idx) {
 }
 
 void LauncherConfig::resetControllerLayout() {
-    controller.dpad      = {0.13f, 0.72f};
-    controller.btnA      = {0.88f, 0.66f};
-    controller.btnB      = {0.79f, 0.78f};
-    controller.btnL      = {0.10f, 0.16f};
-    controller.btnR      = {0.90f, 0.16f};
-    controller.btnSelect = {0.43f, 0.88f};
-    controller.btnStart  = {0.57f, 0.88f};
+    controller.dpad      = {0.12f, 0.68f};
+    controller.btnA      = {0.90f, 0.60f};
+    controller.btnB      = {0.80f, 0.76f};
+    controller.btnL      = {0.09f, 0.14f};
+    controller.btnR      = {0.91f, 0.14f};
+    controller.btnSelect = {0.42f, 0.88f};
+    controller.btnStart  = {0.58f, 0.88f};
     controller.globalScale   = 1.0f;
     controller.globalOpacity = 0.82f;
 }
 
 static std::string colorToStr(const ColorRGBA& c) {
+    uint32_t ai = static_cast<uint32_t>(std::round(clampf(c.a, 0.0f, 1.0f) * 255.0f));
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "#%06X", c.toHexRGB());
+    std::snprintf(buf, sizeof(buf), "#%02X%06X", ai, c.toHexRGB());
     return std::string(buf);
 }
 
-static ColorRGBA strToColor(const std::string& s, float alpha = 1.0f) {
-    if (s.empty()) return ColorRGBA::fromHexRGB(0x000000, alpha);
-    const char* p = (s[0] == '#') ? s.c_str() + 1 : s.c_str();
+static ColorRGBA strToColor(const std::string& s, float fallbackAlpha = 1.0f) {
+    if (s.empty()) return ColorRGBA::fromHexRGB(0x000000, fallbackAlpha);
+    std::string p = (s[0] == '#') ? s.substr(1) : s;
     uint32_t hex = 0;
-    std::sscanf(p, "%x", &hex);
-    return ColorRGBA::fromHexRGB(hex, alpha);
+    std::sscanf(p.c_str(), "%x", &hex);
+    if (p.size() == 8) {
+        float a = static_cast<float>((hex >> 24) & 0xFF) / 255.0f;
+        return ColorRGBA::fromHexRGB(hex & 0x00FFFFFFu, a);
+    }
+    return ColorRGBA::fromHexRGB(hex & 0x00FFFFFFu, fallbackAlpha);
 }
 
 std::string LauncherConfig::serialize() const {

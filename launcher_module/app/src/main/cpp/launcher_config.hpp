@@ -51,13 +51,13 @@ struct ControllerConfig {
     int dpadMode         = 0;  // 0 = Cross D-Pad, 1 = Floating Stick
     float globalScale    = 1.0f;
     float globalOpacity  = 0.82f;
-    ButtonPos dpad       = {0.13f, 0.72f};
-    ButtonPos btnA       = {0.88f, 0.66f};
-    ButtonPos btnB       = {0.79f, 0.78f};
-    ButtonPos btnL       = {0.10f, 0.16f};
-    ButtonPos btnR       = {0.90f, 0.16f};
-    ButtonPos btnSelect  = {0.43f, 0.88f};
-    ButtonPos btnStart   = {0.57f, 0.88f};
+    ButtonPos dpad       = {0.12f, 0.68f};
+    ButtonPos btnA       = {0.90f, 0.60f};
+    ButtonPos btnB       = {0.80f, 0.76f};
+    ButtonPos btnL       = {0.09f, 0.14f};
+    ButtonPos btnR       = {0.91f, 0.14f};
+    ButtonPos btnSelect  = {0.42f, 0.88f};
+    ButtonPos btnStart   = {0.58f, 0.88f};
 };
 
 struct GameSettings {
