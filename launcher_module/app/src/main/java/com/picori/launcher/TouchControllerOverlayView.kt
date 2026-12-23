@@ -17,7 +17,8 @@ import kotlin.math.min
 /**
  * Exact 1:1 visual & positional match with C++ launcher_ui.cpp drawControllerPreview():
  *   sc = config.scale * (viewHeight / 240f)
- *   D-Pad: 60x60 * sc, A/B: 34x34 * sc, L/R: 44x20 * sc, SEL/STA: 34x16 * sc
+ *   Joystick: 60x60 * sc outer ring + movable 26x26 * sc thumb knob
+ *   A/B: 34x34 * sc, L/R: 44x20 * sc, SEL/STA: 34x16 * sc
  */
 class TouchControllerOverlayView(
     context: Context,
@@ -35,6 +36,11 @@ class TouchControllerOverlayView(
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     private val activeKeys = mutableSetOf<Int>()
     private val pointerKeyMap = mutableMapOf<Int, Set<Int>>()
+
+    // Live joystick visual offset in normalized range [-1..1]
+    private var stickPointerId: Int = -1
+    private var stickOffX: Float = 0f
+    private var stickOffY: Float = 0f
 
     private data class VirtualBtn(
         val label: String,
@@ -86,28 +92,40 @@ class TouchControllerOverlayView(
         strokePaint.color = withOpacity(config.colorBorder, op)
         textPaint.color = withOpacity(config.colorLabel, op)
 
-        // D-Pad (exact 60x60 * sc)
-        val dcx = config.dpadX * width
-        val dcy = config.dpadY * height
-        val dw = 60f * sc
-        val dh = 60f * sc
-        val dpadRect = RectF(dcx - dw * 0.5f, dcy - dh * 0.5f, dcx + dw * 0.5f, dcy + dh * 0.5f)
-        val anyDir = activeKeys.any {
-            it == KeyEvent.KEYCODE_DPAD_UP || it == KeyEvent.KEYCODE_DPAD_DOWN ||
-            it == KeyEvent.KEYCODE_DPAD_LEFT || it == KeyEvent.KEYCODE_DPAD_RIGHT
-        }
-        fillPaint.color = if (anyDir) withOpacity(config.colorPressed, 1.0f) else withOpacity(config.colorDpad, op)
-        val dRad = when (config.shapeStyle) {
-            0 -> min(dw, dh) * 0.5f
-            1 -> min(dw, dh) * 0.25f
-            else -> max(2f, 2f * sc)
-        }
-        canvas.drawRoundRect(dpadRect, dRad, dRad, fillPaint)
-        canvas.drawRoundRect(dpadRect, dRad, dRad, strokePaint)
-        textPaint.textSize = 2.2f * 7f * sc
-        canvas.drawText("+", dcx, dcy + textPaint.textSize * 0.35f, textPaint)
+        // --- Virtual Joystick (matches preview 1:1) ---
+        val jcx = config.dpadX * width
+        val jcy = config.dpadY * height
+        val outerR = 30f * sc
+        val innerR = 13f * sc
+        val maxTravel = 15f * sc
 
-        // Action, Trigger, Select & Start buttons (exact match to launcher_ui.cpp)
+        // Base ring
+        fillPaint.color = withOpacity(config.colorDpad, op)
+        canvas.drawCircle(jcx, jcy, outerR, fillPaint)
+        canvas.drawCircle(jcx, jcy, outerR, strokePaint)
+
+        // 4 subtle directional dots (N / S / E / W)
+        val dotOffset = 22f * sc
+        val dotR = 2.0f * sc
+        fillPaint.color = withOpacity(config.colorLabel, op * 0.45f)
+        canvas.drawCircle(jcx, jcy - dotOffset, dotR, fillPaint)
+        canvas.drawCircle(jcx, jcy + dotOffset, dotR, fillPaint)
+        canvas.drawCircle(jcx - dotOffset, jcy, dotR, fillPaint)
+        canvas.drawCircle(jcx + dotOffset, jcy, dotR, fillPaint)
+
+        // Movable thumbstick knob
+        val stickActive = (stickPointerId != -1)
+        val knobCx = jcx + stickOffX * maxTravel
+        val knobCy = jcy + stickOffY * maxTravel
+        fillPaint.color = if (stickActive) {
+            withOpacity(config.colorPressed, 0.95f)
+        } else {
+            withOpacity(config.colorLabel, op * 0.85f)
+        }
+        canvas.drawCircle(knobCx, knobCy, innerR, fillPaint)
+        canvas.drawCircle(knobCx, knobCy, innerR, strokePaint)
+
+        // --- Action, Trigger, Select & Start buttons (exact match to launcher_ui.cpp) ---
         for (b in buttons()) {
             val cx = b.normX * width
             val cy = b.normY * height
@@ -128,28 +146,45 @@ class TouchControllerOverlayView(
         }
     }
 
-    private fun hitTestKeys(x: Float, y: Float): Set<Int> {
+    private fun updateStick(x: Float, y: Float): Set<Int> {
         val sc = config.scale * (height / 240f)
-        val dcx = config.dpadX * width
-        val dcy = config.dpadY * height
-        val dr = 36f * sc
-        if (hypot(x - dcx, y - dcy) <= dr) {
-            val out = mutableSetOf<Int>()
-            val dead = 8f * sc
-            val dx = x - dcx
-            val dy = y - dcy
-            if (dx < -dead) out.add(KeyEvent.KEYCODE_DPAD_LEFT)
-            if (dx > dead) out.add(KeyEvent.KEYCODE_DPAD_RIGHT)
-            if (dy < -dead) out.add(KeyEvent.KEYCODE_DPAD_UP)
-            if (dy > dead) out.add(KeyEvent.KEYCODE_DPAD_DOWN)
-            return out
+        val jcx = config.dpadX * width
+        val jcy = config.dpadY * height
+        val maxTravel = 15f * sc
+        val dx = x - jcx
+        val dy = y - jcy
+        val dist = hypot(dx, dy)
+        if (dist > 0.001f) {
+            val clamped = min(dist, maxTravel) / maxTravel
+            stickOffX = (dx / dist) * clamped
+            stickOffY = (dy / dist) * clamped
+        } else {
+            stickOffX = 0f
+            stickOffY = 0f
         }
+        val out = mutableSetOf<Int>()
+        val dead = 0.28f
+        if (stickOffX < -dead) out.add(KeyEvent.KEYCODE_DPAD_LEFT)
+        if (stickOffX > dead) out.add(KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (stickOffY < -dead) out.add(KeyEvent.KEYCODE_DPAD_UP)
+        if (stickOffY > dead) out.add(KeyEvent.KEYCODE_DPAD_DOWN)
+        return out
+    }
 
+    private fun isInsideJoystick(x: Float, y: Float): Boolean {
+        val sc = config.scale * (height / 240f)
+        val jcx = config.dpadX * width
+        val jcy = config.dpadY * height
+        return hypot(x - jcx, y - jcy) <= 44f * sc
+    }
+
+    private fun hitTestButton(x: Float, y: Float): Set<Int> {
+        val sc = config.scale * (height / 240f)
         for (b in buttons()) {
             val cx = b.normX * width
             val cy = b.normY * height
-            val hw = b.baseW * 0.60f * sc
-            val hh = b.baseH * 0.65f * sc
+            val hw = b.baseW * 0.62f * sc
+            val hh = b.baseH * 0.68f * sc
             if (x in (cx - hw)..(cx + hw) && y in (cy - hh)..(cy + hh)) {
                 return setOf(b.keyCode)
             }
@@ -165,7 +200,15 @@ class TouchControllerOverlayView(
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val keys = hitTestKeys(event.getX(idx), event.getY(idx))
+                val tx = event.getX(idx)
+                val ty = event.getY(idx)
+                if (stickPointerId == -1 && isInsideJoystick(tx, ty)) {
+                    stickPointerId = pid
+                    pointerKeyMap[pid] = updateStick(tx, ty)
+                    syncKeys(triggerHaptic = true)
+                    return true
+                }
+                val keys = hitTestButton(tx, ty)
                 if (keys.isNotEmpty()) {
                     pointerKeyMap[pid] = keys
                     syncKeys(triggerHaptic = true)
@@ -176,8 +219,11 @@ class TouchControllerOverlayView(
                 var handled = false
                 for (i in 0 until event.pointerCount) {
                     val id = event.getPointerId(i)
-                    if (pointerKeyMap.containsKey(id)) {
-                        pointerKeyMap[id] = hitTestKeys(event.getX(i), event.getY(i))
+                    if (id == stickPointerId) {
+                        pointerKeyMap[id] = updateStick(event.getX(i), event.getY(i))
+                        handled = true
+                    } else if (pointerKeyMap.containsKey(id)) {
+                        pointerKeyMap[id] = hitTestButton(event.getX(i), event.getY(i))
                         handled = true
                     }
                 }
@@ -187,6 +233,11 @@ class TouchControllerOverlayView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                if (pid == stickPointerId) {
+                    stickPointerId = -1
+                    stickOffX = 0f
+                    stickOffY = 0f
+                }
                 if (pointerKeyMap.remove(pid) != null) {
                     syncKeys(triggerHaptic = false)
                     return true

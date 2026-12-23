@@ -489,9 +489,27 @@ void LauncherUI::drawControllerPreview(const Rect& box, bool draggable, float s)
         }
         bool isDrag = (m_draggingCtrl == i);
         ColorRGBA fill = isDrag ? ct.pressed : items[i].col;
-        m_gl.drawRoundRect(cx - bw * 0.5f, cy - bh * 0.5f, bw, bh, rad,
-                           fill, strokePx, withOp(ct.border));
-        m_gl.drawTextCentered(items[i].lbl, cx, cy, items[i].lblScale, withOp(ct.label));
+        if (i == 0) {
+            // Render virtual joystick preview matching TouchControllerOverlayView 1:1
+            float outerR = bw * 0.5f;
+            float innerR = 13.0f * sc;
+            float dotOff = 22.0f * sc;
+            float dotR   = 2.0f * sc;
+            m_gl.drawCircle(cx, cy, outerR, fill, strokePx, withOp(ct.border));
+            ColorRGBA dotCol = withOp(ct.label);
+            dotCol.a *= 0.45f;
+            m_gl.drawCircle(cx, cy - dotOff, dotR, dotCol);
+            m_gl.drawCircle(cx, cy + dotOff, dotR, dotCol);
+            m_gl.drawCircle(cx - dotOff, cy, dotR, dotCol);
+            m_gl.drawCircle(cx + dotOff, cy, dotR, dotCol);
+            ColorRGBA knobCol = isDrag ? ct.pressed : withOp(ct.label);
+            if (!isDrag) knobCol.a *= 0.85f;
+            m_gl.drawCircle(cx, cy, innerR, knobCol, strokePx, withOp(ct.border));
+        } else {
+            m_gl.drawRoundRect(cx - bw * 0.5f, cy - bh * 0.5f, bw, bh, rad,
+                               fill, strokePx, withOp(ct.border));
+            m_gl.drawTextCentered(items[i].lbl, cx, cy, items[i].lblScale, withOp(ct.label));
+        }
     }
 }
 
