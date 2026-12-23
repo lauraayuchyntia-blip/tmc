@@ -1,0 +1,90 @@
+name: Build Picori Native Launcher APK (Infinix Hot 9 Play)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout launcher repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle (skip wrapper validation for submodules)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+
+      - name: Install NDK r26 LTS & CMake via pre-installed sdkmanager
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "cmake;3.22.1" \
+            "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      - name: Install pinned xmake v3.0.8
+        run: |
+          curl -fsSL https://xmake.io/shget.text | bash -s v3.0.8
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Clone Project Picori Android native engine (zeldaret/tmc)
+        run: |
+          git clone --depth 1 --branch dual-screen-native \
+            https://github.com/samyost1/tmc-android.git tmc-android
+
+      - name: Build native Minish Cap engine (libmain.so, arm64-v8a, GPU renderer, Widescreen)
+        working-directory: tmc-android
+        run: |
+          xmake f -y -p android -a arm64-v8a \
+            --ndk="$ANDROID_NDK_HOME" \
+            --game_version=USA \
+            --gpu_renderer=y \
+            --widescreen_width=384
+          xmake -y
+
+      - name: Integrate C++17 OpenGL ES 3.0 Launcher & Custom Controller Theme
+        run: |
+          python3 scripts/integrate_into_tmc_android.py tmc-android
+
+      - name: Build Debug APK (Infinix Hot 9 Play XOS 6.0 compatible)
+        working-directory: tmc-android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Locate & verify APK artifact
+        id: find_apk
+        run: |
+          APK_PATH=$(find tmc-android/android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: No debug APK found!"
+            exit 1
+          fi
+          ls -lh "$APK_PATH"
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Picori-Native-Launcher-InfinixHot9Play-arm64
+          path: ${{ steps.find_apk.outputs.apk_path }}
+          if-no-files-found: error
