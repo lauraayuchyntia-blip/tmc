@@ -4,7 +4,6 @@ Integrates the custom C++17 OpenGL ES 3.0 Picori Launcher (libpicori_launcher.so
 and custom-themed TouchControllerOverlayView into a cloned samyost1/tmc-android tree,
 applying Infinix Hot 9 Play (Android 10 / XOS 6.0) packaging & signing compatibility.
 """
-import os
 import re
 import shutil
 import sys
@@ -15,6 +14,9 @@ SRC_MOD = ROOT / "launcher_module" / "app" / "src" / "main"
 TARGET = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tmc-android"
 ANDROID_APP = TARGET / "android" / "app"
 APP_MAIN = ANDROID_APP / "src" / "main"
+
+KOTLIN_VERSION = "1.9.24"
+
 
 def copy_tree(src: Path, dst: Path) -> None:
     if not src.exists():
@@ -29,30 +31,95 @@ def copy_tree(src: Path, dst: Path) -> None:
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, out)
 
+
+def patch_root_gradle(root_gradle: Path) -> None:
+    if not root_gradle.exists():
+        print(f"WARN: {root_gradle} not found")
+        return
+    txt = root_gradle.read_text(encoding="utf-8")
+
+    # Case 1: modern plugins { ... } block
+    if "org.jetbrains.kotlin.android" not in txt and "kotlin-gradle-plugin" not in txt:
+        if re.search(r'\bplugins\s*\{', txt):
+            txt = re.sub(
+                r'(\bplugins\s*\{)',
+                rf"\1\n    id 'org.jetbrains.kotlin.android' version '{KOTLIN_VERSION}' apply false",
+                txt,
+                count=1,
+            )
+        # Case 2: legacy buildscript { dependencies { ... } } block
+        elif re.search(r'classpath\s+["\']com\.android\.tools\.build:gradle:', txt):
+            txt = re.sub(
+                r'(classpath\s+["\']com\.android\.tools\.build:gradle:[^"\']+["\'])',
+                rf"\1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:{KOTLIN_VERSION}'",
+                txt,
+                count=1,
+            )
+        else:
+            # Prepend a buildscript block safely
+            txt = (
+                "buildscript {\n"
+                "    repositories { google(); mavenCentral() }\n"
+                "    dependencies {\n"
+                f"        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:{KOTLIN_VERSION}'\n"
+                "    }\n"
+                "}\n\n" + txt
+            )
+        root_gradle.write_text(txt, encoding="utf-8")
+        print(f"Patched root gradle with Kotlin {KOTLIN_VERSION}: {root_gradle}")
+    else:
+        print(f"Root gradle already has Kotlin plugin: {root_gradle}")
+
+
 def patch_build_gradle(gradle_path: Path) -> None:
     if not gradle_path.exists():
         print(f"WARN: {gradle_path} not found, skipping gradle patch")
         return
     txt = gradle_path.read_text(encoding="utf-8")
 
-    # Ensure Kotlin plugin is applied
-    if "kotlin-android" not in txt and "org.jetbrains.kotlin.android" not in txt:
-        if "id 'com.android.application'" in txt:
-            txt = txt.replace(
-                "id 'com.android.application'",
-                "id 'com.android.application'\n    id 'org.jetbrains.kotlin.android'"
+    # Apply Kotlin plugin supporting both modern plugins{} and legacy apply plugin:
+    has_kotlin = any(
+        token in txt
+        for token in (
+            "kotlin-android",
+            "org.jetbrains.kotlin.android",
+            "kotlin.android",
+        )
+    )
+    if not has_kotlin:
+        if re.search(r"id\s+['\"]com\.android\.application['\"]", txt):
+            txt = re.sub(
+                r"(id\s+['\"]com\.android\.application['\"])",
+                r"\1\n    id 'org.jetbrains.kotlin.android'",
+                txt,
+                count=1,
             )
-        elif 'id("com.android.application")' in txt:
-            txt = txt.replace(
-                'id("com.android.application")',
-                'id("com.android.application")\n    id("org.jetbrains.kotlin.android")'
+        elif re.search(r'id\(\s*["\']com\.android\.application["\']\s*\)', txt):
+            txt = re.sub(
+                r'(id\(\s*["\']com\.android\.application["\']\s*\))',
+                r'\1\n    id("org.jetbrains.kotlin.android")',
+                txt,
+                count=1,
             )
+        elif re.search(r"apply\s+plugin\s*:\s*['\"]com\.android\.application['\"]", txt):
+            txt = re.sub(
+                r"(apply\s+plugin\s*:\s*['\"]com\.android\.application['\"])",
+                r"\1\napply plugin: 'kotlin-android'",
+                txt,
+                count=1,
+            )
+        else:
+            txt = "apply plugin: 'kotlin-android'\n" + txt
 
-    # Set minSdk 26 for Android 8+ / Android 10 stability
-    txt = re.sub(r'minSdk(?:Version)?\s*=?\s*\d+', 'minSdk 26', txt)
+    # Ensure minSdk 26 for Android 8+ / Android 10 (Infinix Hot 9 Play) stability
+    txt = re.sub(r"minSdkVersion\s+\d+", "minSdkVersion 26", txt)
+    txt = re.sub(r"minSdk\s*=?\s*\d+", "minSdk 26", txt)
 
-    # Add CMake externalNativeBuild + legacy jniLibs + v1/v2 signing if missing
-    extra_android_block = """
+    # Append a separate android { ... } block instead of injecting inside the first one
+    # so we never accidentally break compileSdk/namespace/defaultConfig evaluation.
+    extra_block = """
+// --- Added by Picori Native Launcher integrator ---
+android {
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
@@ -63,38 +130,26 @@ def patch_build_gradle(gradle_path: Path) -> None:
             useLegacyPackaging true
         }
     }
-    kotlinOptions {
-        jvmTarget = '17'
-    }
     signingConfigs {
         debug {
             v1SigningEnabled true
             v2SigningEnabled true
         }
     }
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
 """
     if "src/main/cpp/CMakeLists.txt" not in txt:
-        idx = txt.find("android {")
-        if idx != -1:
-            brace = txt.find("{", idx) + 1
-            txt = txt[:brace] + "\n" + extra_android_block + txt[brace:]
+        txt = txt.rstrip() + "\n" + extra_block
 
-    # Ensure kotlin sourceSet includes src/main/java
     gradle_path.write_text(txt, encoding="utf-8")
-    print(f"Patched {gradle_path}")
+    print(f"Patched app build.gradle: {gradle_path}")
 
-def patch_root_gradle(root_gradle: Path) -> None:
-    if not root_gradle.exists():
-        return
-    txt = root_gradle.read_text(encoding="utf-8")
-    if "org.jetbrains.kotlin.android" not in txt and "kotlin-gradle-plugin" not in txt:
-        if "plugins {" in txt:
-            txt = txt.replace(
-                "plugins {",
-                "plugins {\n    id 'org.jetbrains.kotlin.android' version '1.9.24' apply false"
-            )
-        root_gradle.write_text(txt, encoding="utf-8")
-        print(f"Patched {root_gradle}")
 
 def patch_manifest(manifest_path: Path) -> None:
     if not manifest_path.exists():
@@ -108,22 +163,30 @@ def patch_manifest(manifest_path: Path) -> None:
             "<application",
             '    <uses-permission android:name="android.permission.VIBRATE" />\n'
             '    <uses-feature android:glEsVersion="0x00030000" android:required="true" />\n\n    <application',
-            1
+            1,
         )
 
     # Infinix Hot 9 Play / XOS 6.0 Android 10 compatibility
-    if 'android:extractNativeLibs=' in txt:
-        txt = re.sub(r'android:extractNativeLibs="[^"]*"', 'android:extractNativeLibs="true"', txt)
+    if "android:extractNativeLibs=" in txt:
+        txt = re.sub(
+            r'android:extractNativeLibs="[^"]*"',
+            'android:extractNativeLibs="true"',
+            txt,
+        )
     else:
-        txt = txt.replace("<application", '<application android:extractNativeLibs="true"', 1)
+        txt = txt.replace(
+            "<application",
+            '<application android:extractNativeLibs="true"',
+            1,
+        )
 
     # Remove existing MAIN/LAUNCHER intent-filter from TMCActivity so LauncherActivity opens first
     txt = re.sub(
         r'<intent-filter>\s*<action\s+android:name="android\.intent\.action\.MAIN"\s*/>\s*'
         r'<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>',
-        '',
+        "",
         txt,
-        flags=re.DOTALL
+        flags=re.DOTALL,
     )
 
     activities = """
@@ -147,7 +210,8 @@ def patch_manifest(manifest_path: Path) -> None:
         txt = txt.replace("</application>", activities + "\n    </application>", 1)
 
     manifest_path.write_text(txt, encoding="utf-8")
-    print(f"Patched {manifest_path}")
+    print(f"Patched manifest: {manifest_path}")
+
 
 def main() -> None:
     if not ANDROID_APP.exists():
@@ -161,6 +225,7 @@ def main() -> None:
     patch_build_gradle(ANDROID_APP / "build.gradle")
     patch_manifest(APP_MAIN / "AndroidManifest.xml")
     print("Integration complete.")
+
 
 if __name__ == "__main__":
     main()
