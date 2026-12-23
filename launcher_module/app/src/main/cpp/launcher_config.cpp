@@ -188,6 +188,12 @@ std::string LauncherConfig::serialize() const {
     os << "audio_enabled=" << (settings.audioEnabled ? 1 : 0) << "\n";
     os << "audio_volume=" << settings.audioVolume << "\n";
     os << "low_ram_mode=" << (settings.lowRamMode ? 1 : 0) << "\n";
+    os << "cheat_inf_hp=" << (cheats.infHealth ? 1 : 0) << "\n";
+    os << "cheat_max_rupees=" << (cheats.maxRupees ? 1 : 0) << "\n";
+    os << "cheat_inf_bombs=" << (cheats.infBombs ? 1 : 0) << "\n";
+    os << "cheat_inf_arrows=" << (cheats.infArrows ? 1 : 0) << "\n";
+    os << "cheat_invincible=" << (cheats.invincible ? 1 : 0) << "\n";
+    os << "cheat_speed=" << (cheats.speedBoost ? 1 : 0) << "\n";
 
     os << "ctrl_enabled=" << (controller.enabled ? 1 : 0) << "\n";
     os << "ctrl_haptics=" << (controller.haptics ? 1 : 0) << "\n";
@@ -257,6 +263,12 @@ bool LauncherConfig::deserialize(const std::string& data) {
         else if (k == "audio_enabled") settings.audioEnabled = (std::atoi(v.c_str()) != 0);
         else if (k == "audio_volume") settings.audioVolume = clampf(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
         else if (k == "low_ram_mode") settings.lowRamMode = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_inf_hp") cheats.infHealth = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_max_rupees") cheats.maxRupees = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_inf_bombs") cheats.infBombs = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_inf_arrows") cheats.infArrows = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_invincible") cheats.invincible = (std::atoi(v.c_str()) != 0);
+        else if (k == "cheat_speed") cheats.speedBoost = (std::atoi(v.c_str()) != 0);
 
         else if (k == "ctrl_enabled") controller.enabled = (std::atoi(v.c_str()) != 0);
         else if (k == "ctrl_haptics") controller.haptics = (std::atoi(v.c_str()) != 0);

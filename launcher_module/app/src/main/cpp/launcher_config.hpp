@@ -72,9 +72,19 @@ struct GameSettings {
     bool lowRamMode      = true; // Infinix Hot 9 Play 4GB friendly default
 };
 
+struct CheatConfig {
+    bool infHealth   = false;
+    bool maxRupees   = false;
+    bool infBombs    = false;
+    bool infArrows   = false;
+    bool invincible  = false;
+    bool speedBoost  = false;
+};
+
 struct LauncherConfig {
     std::string romPath;
     GameSettings settings;
+    CheatConfig cheats;
     ControllerConfig controller;
     UiTheme uiTheme;
     ControllerTheme ctrlTheme;

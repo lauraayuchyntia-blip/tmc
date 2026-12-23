@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * Hosts the real native Project Picori (zeldaret/tmc) engine via TMCActivity / libmain.so,
- * hides upstream TMCActivity's duplicate built-in touch overlay & corner icons ("timpa"),
+ * hides ALL non-SDLSurface upstream overlay views (including custom SurfaceView overlays),
  * and layers our single custom-themed TouchControllerOverlayView (with live Joystick) on top.
  */
 class GameOverlayActivity : TMCActivity() {
@@ -24,7 +24,6 @@ class GameOverlayActivity : TMCActivity() {
         val cfgFile = File(getExternalFilesDir(null) ?: filesDir, "launcher_config.cfg")
         val cfg = LauncherConfigStore.load(cfgFile)
 
-        // Attach our custom overlay (even if disabled, we still suppress upstream duplicates if desired)
         if (cfg.ctrlEnabled) {
             val overlay = TouchControllerOverlayView(this, cfg) { keyCode, isDown ->
                 val ev = KeyEvent(if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode)
@@ -38,8 +37,7 @@ class GameOverlayActivity : TMCActivity() {
             addContentView(overlay, params)
         }
 
-        // Hide all built-in upstream touch controls / hamburger / screen-toggle views
-        val root = findViewById<ViewGroup>(android.R.id.content)
+        val root = window.decorView as? ViewGroup
         suppressUpstreamOverlays(root)
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             suppressUpstreamOverlays(root)
@@ -49,17 +47,16 @@ class GameOverlayActivity : TMCActivity() {
         root?.viewTreeObserver?.addOnGlobalLayoutListener(listener)
     }
 
-    private fun containsSdlSurface(view: View): Boolean {
+    private fun isExactSdlGameSurface(view: View): Boolean {
         val name = view.javaClass.name
-        if (name.contains("SDLSurface", ignoreCase = true) ||
-            name.contains("SurfaceView", ignoreCase = true) ||
-            name.contains("TextureView", ignoreCase = true)
-        ) {
-            return true
-        }
+        return name == "org.libsdl.app.SDLSurface" || name.endsWith(".SDLSurface")
+    }
+
+    private fun containsExactSdlGameSurface(view: View): Boolean {
+        if (isExactSdlGameSurface(view)) return true
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                if (containsSdlSurface(view.getChildAt(i))) return true
+                if (containsExactSdlGameSurface(view.getChildAt(i))) return true
             }
         }
         return false
@@ -70,25 +67,27 @@ class GameOverlayActivity : TMCActivity() {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i) ?: continue
             if (child === customOverlay) continue
-            val name = child.javaClass.name
-            if (name.contains("SDLSurface", ignoreCase = true)) continue
+            if (isExactSdlGameSurface(child)) continue
 
-            if (child is ViewGroup && containsSdlSurface(child)) {
-                // Keep the container holding the game's SurfaceView, inspect its siblings
+            // Ignore system status/navigation bar background views
+            val cls = child.javaClass.name
+            if (cls.startsWith("android.view.View") && child.id == View.NO_ID && child !is ViewGroup) {
+                continue
+            }
+
+            if (child is ViewGroup && containsExactSdlGameSurface(child)) {
                 suppressUpstreamOverlays(child)
-            } else {
-                // Any non-SDL overlay view (duplicate D-Pad, A/B, L/R, SEL/STA, menu, [=]) -> hide
-                if (child.visibility != View.GONE) {
-                    child.visibility = View.GONE
-                    child.isEnabled = false
-                    child.isClickable = false
-                }
+            } else if (child.visibility != View.GONE) {
+                child.visibility = View.GONE
+                child.isEnabled = false
+                child.isClickable = false
+                child.alpha = 0f
             }
         }
     }
 
     override fun onDestroy() {
-        val root = findViewById<ViewGroup>(android.R.id.content)
+        val root = window.decorView as? ViewGroup
         layoutListener?.let { l ->
             root?.viewTreeObserver?.removeOnGlobalLayoutListener(l)
         }

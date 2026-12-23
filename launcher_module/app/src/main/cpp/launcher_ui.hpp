@@ -10,7 +10,8 @@ enum class LauncherTab {
     Settings = 1,
     Controller = 2,
     Theme = 3,
-    CtrlTheme = 4
+    CtrlTheme = 4,
+    Cheats = 5
 };
 
 enum class LauncherAction {
@@ -53,6 +54,7 @@ private:
     void drawControllerTab(float s, float contentY, float contentH);
     void drawThemeTab(float s, float contentY, float contentH);
     void drawCtrlThemeTab(float s, float contentY, float contentH);
+    void drawCheatsTab(float s, float contentY, float contentH);
 
     // Reusable UI widgets (immediate-mode, zero dynamic allocations per frame)
     bool button(const std::string& id, const Rect& r, const std::string& label,

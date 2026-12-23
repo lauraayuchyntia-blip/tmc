@@ -51,6 +51,14 @@ jobs:
           git clone --depth 1 --branch dual-screen-native \
             https://github.com/samyost1/tmc-android.git tmc-android
 
+      - name: Disable upstream built-in touch overlay & corner icons
+        run: |
+          python3 scripts/disable_upstream_touch.py tmc-android
+
+      - name: Inject native Minish Cap cheat engine (src/picori_cheats.c)
+        run: |
+          python3 scripts/inject_cheats.py tmc-android
+
       - name: Build native Minish Cap engine (libmain.so, arm64-v8a, SDL_Renderer OpenGL ES, Widescreen)
         working-directory: tmc-android
         run: |

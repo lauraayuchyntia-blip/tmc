@@ -252,12 +252,12 @@ void LauncherUI::drawTabBar(float s) {
     m_gl.drawRoundRect(0, tabY, float(m_w), tabH, 0.0f, th.surface);
     m_gl.drawRoundRect(0, tabY, float(m_w), 1.5f * s, 0.0f, th.border);
 
-    const char* labels[5] = {"HOME", "SETTINGS", "CONTROLLER", "THEME", "CTRL THEME"};
+    const char* labels[6] = {"HOME", "SETTINGS", "CTRL", "THEME", "PAD SKIN", "CHEATS"};
     float gap = 6.0f * s;
     float pad = 10.0f * s;
-    float itemW = (float(m_w) - pad * 2.0f - gap * 4.0f) / 5.0f;
+    float itemW = (float(m_w) - pad * 2.0f - gap * 5.0f) / 6.0f;
 
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         Rect r = {pad + i * (itemW + gap), tabY + 7.0f * s, itemW, tabH - 14.0f * s};
         bool sel = (static_cast<int>(m_tab) == i);
         if (chip("tab", r, labels[i], sel, s)) {
@@ -739,6 +739,42 @@ void LauncherUI::drawCtrlThemeTab(float s, float contentY, float contentH) {
     }
 }
 
+void LauncherUI::drawCheatsTab(float s, float contentY, float /*contentH*/) {
+    const auto& th = m_cfg.uiTheme;
+    float pad = 16.0f * s;
+    float colGap = 14.0f * s;
+    bool twoCol = (m_w > m_h);
+    float colW = twoCol ? (float(m_w) - pad * 2.0f - colGap) * 0.5f : (float(m_w) - pad * 2.0f);
+    float xL = pad;
+    float xR = twoCol ? (pad + colW + colGap) : pad;
+    float y = contentY + 14.0f * s;
+    float rowH = 44.0f * s;
+    float gap = 10.0f * s;
+
+    m_gl.drawText("NATIVE CHEATS (MINISH CAP)", xL, y, 1.3f * s, th.accent);
+    y += 22.0f * s;
+
+    toggleRow("ch_hp",  xL, y, colW, rowH, "INFINITE HEALTH",   m_cfg.cheats.infHealth, s);
+    y += rowH + gap;
+    toggleRow("ch_rup", xL, y, colW, rowH, "MAX RUPEES (999)",  m_cfg.cheats.maxRupees, s);
+    y += rowH + gap;
+    toggleRow("ch_bmb", xL, y, colW, rowH, "INFINITE BOMBS",    m_cfg.cheats.infBombs, s);
+
+    float ry = twoCol ? (contentY + 36.0f * s) : (y + rowH + gap);
+    toggleRow("ch_arr", xR, ry, colW, rowH, "INFINITE ARROWS",  m_cfg.cheats.infArrows, s);
+    ry += rowH + gap;
+    toggleRow("ch_inv", xR, ry, colW, rowH, "INVINCIBLE",       m_cfg.cheats.invincible, s);
+    ry += rowH + gap;
+    toggleRow("ch_spd", xR, ry, colW, rowH, "SPEED BOOST (X2)", m_cfg.cheats.speedBoost, s);
+
+    float btnY = std::max(y, ry) + rowH + 14.0f * s;
+    if (button("ch_off", {pad, btnY, float(m_w) - pad * 2.0f, 40.0f * s}, "TURN ALL CHEATS OFF", false, s)) {
+        m_cfg.cheats = CheatConfig{};
+        markDirty();
+        setStatusBanner("ALL CHEATS DISABLED", false);
+    }
+}
+
 LauncherAction LauncherUI::render() {
     float s = uiScale();
     m_gl.beginFrame(m_w, m_h, m_cfg.uiTheme.bg);
@@ -755,6 +791,7 @@ LauncherAction LauncherUI::render() {
         case LauncherTab::Controller: drawControllerTab(s, contentY, contentH); break;
         case LauncherTab::Theme:      drawThemeTab(s, contentY, contentH); break;
         case LauncherTab::CtrlTheme:  drawCtrlThemeTab(s, contentY, contentH); break;
+        case LauncherTab::Cheats:     drawCheatsTab(s, contentY, contentH); break;
     }
 
     m_touchJustDown = false;
